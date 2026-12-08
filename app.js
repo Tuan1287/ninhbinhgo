@@ -25,9 +25,19 @@ let leafletMap   = null, currentRouteLayer = null, currentMarkers = [];
 let _sysCache    = {};
 const MAX_TURNS  = 10; // giới hạn turns/phiên
 let _weatherState = { temp: null, code: null }; // thời tiết realtime cho system prompt
+let _lastPlace     = null; // địa điểm cuối cùng được nhắc tới (để prompt ghi 'cách X bao nhiêu phút')
 let _lastPlaceLat  = null; // tọa độ địa điểm cuối cùng AI đề cập
 let _lastPlaceLng  = null;
 let _roadTimeCache = {}; // cache thời gian đường bộ: 'lat,lng' -> phút
+
+// ── LINK GOOGLE MAPS (chỉ đường / lộ trình nhiều điểm) ─────────
+const mapsDirUrl = p => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`;
+function mapsRouteUrl(list) {                     // Google Maps cho phép tối đa ~9 điểm dừng giữa đường
+  const pts = list.slice(0, 11).map(p => `${p.lat},${p.lng}`);
+  const mid = pts.slice(1, -1);
+  return `https://www.google.com/maps/dir/?api=1&origin=${pts[0]}&destination=${pts[pts.length - 1]}`
+       + (mid.length ? `&waypoints=${mid.join('%7C')}` : '') + '&travelmode=driving';
+}
 
 // ── SYSTEM PROMPT CACHE ──────────────────────────────
 function getSystemCached(l) {
@@ -52,7 +62,9 @@ QUY TẮC CHẤT LƯỢNG TRẢ LỜI:
 - DANH SÁCH địa điểm ăn uống/lưu trú được xáo trộn ngẫu nhiên mỗi phiên. Hãy gợi ý đa dạng, không lặp lại cùng 1 địa điểm trong nhiều câu liên tiếp.
 - KHI LẬP LỊCH TRÌNH: nhóm địa điểm gần nhau vào cùng buổi, ghi rõ khoảng cách km và thời gian di chuyển giữa từng điểm.
 - KHI KHÔNG CÓ DỮ LIỆU CỤ THỂ (giá phòng, khách sạn lạ, nhà hàng chưa biết...): KHÔNG nói "không có trong dữ liệu" hay "tôi không có thông tin". Thay vào đó hãy: (1) chia sẻ những gì biết về khu vực/loại hình tương tự, (2) gợi ý cách tìm thông tin chính xác nhất như "bạn có thể xem trực tiếp trên Booking.com / liên hệ họ qua Facebook / Google Maps để có giá hôm nay". Trả lời như người địa phương thân thiện, không phải chatbot đọc database.
-- KHI ĐƯỢC HỎI VỀ GIÁ PHÒNG HIỆN TẠI: Luôn nhắc rằng giá có thể thay đổi theo mùa/dịp lễ và nên kiểm tra trực tiếp trên Booking/Agoda/web khách sạn để có giá thực tế nhất.`
+- KHI ĐƯỢC HỎI VỀ GIÁ PHÒNG HIỆN TẠI: Luôn nhắc rằng giá có thể thay đổi theo mùa/dịp lễ và nên kiểm tra trực tiếp trên Booking/Agoda/web khách sạn để có giá thực tế nhất.
+- THỜI GIAN DI CHUYỂN: nếu dòng gợi ý có [~N phút lái xe từ X], hãy nói đúng con số đó khi giới thiệu địa điểm (đây là số liệu đường bộ thật); không tự bịa số khác cho cùng cặp địa điểm.
+- AN TOÀN GIAO THÔNG: xe máy KHÔNG được đi đường cao tốc ở Việt Nam. Khi khách đi xe máy từ Hà Nội, hướng dẫn đi quốc lộ (mất nhiều thời gian hơn) và gợi ý ô tô/xe khách/limousine/tàu nếu muốn nhanh; tuyệt đối không bảo xe máy đi cao tốc.`
     : `
 
 RESPONSE QUALITY RULES:
@@ -63,7 +75,9 @@ RESPONSE QUALITY RULES:
 - NEVER add star ratings (★, ⭐, "4-star", "5-star"...) to hotel names. Use the exact name only.
 - WHEN PLANNING ITINERARIES: group nearby attractions into the same time slot, always state distance (km) and travel time between locations.
 - WHEN DATA IS MISSING (unknown hotel, restaurant not in list, specific room price...): NEVER say "not in my database" or "I don't have that information". Instead: (1) share what you know about similar places/areas, (2) guide them to find accurate info — "check Booking.com / their Facebook page / Google Maps for today's price". Respond like a helpful local, not a database reader.
-- WHEN ASKED ABOUT CURRENT ROOM PRICES: Always note prices vary by season/holidays and recommend checking Booking/Agoda/hotel website directly for real-time rates.`;
+- WHEN ASKED ABOUT CURRENT ROOM PRICES: Always note prices vary by season/holidays and recommend checking Booking/Agoda/hotel website directly for real-time rates.
+- TRAVEL TIME: if a suggestion line has [~N min drive from X], state exactly that number when you introduce the place (it is real road data); never invent a different number for the same pair.
+- ROAD SAFETY: motorbikes are NOT allowed on expressways in Vietnam. For riders coming from Hanoi, direct them to the national highway (slower) and suggest car/bus/limousine/train if they want speed; never tell motorbikes to use the expressway.`;
 }
 
 // ── LỊCH SỬ CHAT ────────────────────────────────────
@@ -162,6 +176,11 @@ function weatherInfo(code, l) {
 function openMap(routePlaces) {
   document.getElementById('mapModal').classList.add('open');
   document.getElementById('mapTitle').textContent = i18n[lang].mapTitle;
+  const gm = document.getElementById('mapGmapsBtn');
+  if (gm) {
+    if (routePlaces && routePlaces.length >= 2) { gm.href = mapsRouteUrl(routePlaces); gm.textContent = lang === 'vi' ? '↗ Mở trong Google Maps' : '↗ Open in Google Maps'; gm.hidden = false; }
+    else gm.hidden = true;
+  }
   ensureLeaflet().then(() => {
     if (!leafletMap) {
       leafletMap = L.map('map').setView([20.27, 105.93], 12);
@@ -184,7 +203,7 @@ function openMap(routePlaces) {
       const marker = L.marker([p.lat, p.lng], {
         icon: L.divIcon({ className:'', html, iconSize:[size,size], iconAnchor:[size/2,size/2] })
       }).addTo(leafletMap)
-        .bindPopup(`<strong>${isRoute ? `${idx+1}. ` : ''}${p.name}</strong><br><span style="font-size:.85em;color:#666">${p.note||''}</span>`);
+        .bindPopup(`<strong>${isRoute ? `${idx+1}. ` : ''}${p.name}</strong><br><span style="font-size:.85em;color:#666">${p.note||''}</span><br><a href="${mapsDirUrl(p)}" target="_blank" rel="noopener noreferrer">📍 ${lang === 'vi' ? 'Chỉ đường' : 'Directions'}</a>`);
       currentMarkers.push(marker);
     });
 
@@ -199,6 +218,7 @@ function noteLastPlace(text) {
   if (!found.length) return;
   const last = found[found.length - 1];
   if (last.lat === _lastPlaceLat && last.lng === _lastPlaceLng) return; // không đổi → giữ nguyên cache
+  _lastPlace = last;
   _lastPlaceLat = last.lat;
   _lastPlaceLng = last.lng;
   _roadTimeCache = {};  // số liệu đường bộ cũ thuộc về địa điểm trước
@@ -257,47 +277,41 @@ async function drawRoute(places) {
     }
   } catch(e) { console.warn('OSRM:', e); }
 }
+// Nhận diện địa điểm trong văn bản: dựng chỉ mục TỰ ĐỘNG từ name/nameEn của mọi địa điểm
+// (kèm biến thể bỏ phần trong ngoặc, bỏ phụ đề sau dấu gạch) + vài tên gọi tắt. Khớp theo từ nguyên vẹn,
+// ưu tiên cụm dài nhất và "ăn" phần đã khớp để "Dê Chính Thư (Tràng An)" không bị tính thêm điểm "Tràng An".
+const _norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
+const ROUTE_ALIASES = {   // tên gọi tắt → tên chính thức (đã chuẩn hóa không dấu)
+  'trang an': 'Tràng An', 'hang mua': 'Hang Múa', 'tam coc': 'Tam Cốc', 'bich dong': 'Chùa Bích Động',
+  'bai dinh': 'Chùa Bái Đính', 'chua bai dinh': 'Chùa Bái Đính', 'thung ui': 'Thung Ui',
+  'thung nham': 'Khu du lịch sinh thái Thung Nham', 'van long': 'Đầm Vân Long', 'cuc phuong': 'Vườn quốc gia Cúc Phương',
+  'co do hoa lu': 'Cố đô Hoa Lư', 'thien ha': 'Động Thiên Hà', 'am tien': 'Động Am Tiên (Tuyệt Tịnh Cốc)',
+};
+let _routeIndex = null;
+function _buildRouteIndex() {
+  const map = new Map();                      // khóa chuẩn hóa → địa điểm (giữ bản đầu tiên)
+  PLACES.forEach(p => [p.name, p.nameEn].forEach(n => {
+    if (!n) return;
+    [n, n.replace(/\s*\([^)]*\)/g, ''), n.split(/\s[—–-]\s/)[0]].forEach(f => {
+      const k = _norm(f); if (k.length >= 5 && !map.has(k)) map.set(k, p);
+    });
+  }));
+  Object.entries(ROUTE_ALIASES).forEach(([k, full]) => { const p = PLACES.find(x => x.name === full); if (p && !map.has(k)) map.set(k, p); });
+  return [...map.entries()].sort((x, y) => y[0].length - x[0].length);   // cụm dài trước
+}
 function extractRoutePlaces(text) {
-  const lower = text.toLowerCase();
-  const map = {
-    // Tham quan
-    'tràng an':'Tràng An','trang an':'Tràng An',
-    'hang múa':'Hang Múa','hang mua':'Hang Múa',
-    'tam cốc':'Tam Cốc','tam coc':'Tam Cốc',
-    'cố đô hoa lư':'Cố đô Hoa Lư','phố cổ hoa lư':'Cố đô Hoa Lư',
-    'hoa lư':'Cố đô Hoa Lư','hoa lu':'Cố đô Hoa Lư',
-    'chùa bái đính':'Chùa Bái Đính','bái đính':'Chùa Bái Đính','bai dinh':'Chùa Bái Đính',
-    'thung ui':'Thung Ui','thung nham':'Khu du lịch sinh thái Thung Nham',
-    // Nhà hàng
-    'heo say xỉn':'Heo Say Xỉn (GC22-23)','heo say xin':'Heo Say Xỉn (GC22-23)',
-    'lẩu gà':'Lẩu Gà Lá É (GC57-58)','lau ga':'Lẩu Gà Lá É (GC57-58)',
-    'đại long':'Đại Long Building — Cơm Cháy','dai long':'Đại Long Building — Cơm Cháy',
-    'dê chính thư':'Dê Chính Thư (Tràng An)','chính thư':'Dê Chính Thư (Tràng An)',
-    'ba cửa':'Nhà hàng Ba Cửa','ba cua':'Nhà hàng Ba Cửa',
-    'dũng phố núi':'Dũng Phố Núi','hoàng giang':'Nhà hàng Hoàng Giang',
-    'chookie':"Chookie's Beer Garden",
-    'mona lisa':'Mona Lisa Tam Coc',
-    'heli coffee':'Tầng 6 Heli Coffee',
-    'the aria':'The Aria Cafe','aria cafe':'The Aria Cafe',
-    // Ăn vặt
-    'kem xôi thanh hằng':'Kem Xôi Thanh Hằng','kem xôi':'Kem Xôi Thanh Hằng',
-    'bánh mì cố đô':'Bánh Mì Cố Đô',
-    'đức trọc':'Thịt Xiên Nướng Đức Trọc','xiên nướng':'Thịt Xiên Nướng Đức Trọc',
-    'chè bưởi an giang':'Chè Bưởi An Giang',
-    'bánh rán phố cổ':'Bánh Rán Phố Cổ',
-    'nem nướng nha trang':'Nem Nướng Nha Trang',
-    // Khách sạn
-    'legend hotel':'Legend Hotel','the reed':'The Reed Hotel',
-    'milan hotel':'Milan Hotel','rêu coffee':'Rêu Coffee & Stay','reu coffee':'Rêu Coffee & Stay',
-    'hang mua ecolodge':'Hang Mua Ecolodge','tràng an retreat':'Tràng An Retreat',
-  };
-  const pos = [], seen = new Set();
-  for (const [key, name] of Object.entries(map)) {
-    const idx = lower.indexOf(key);
-    if (idx !== -1 && !seen.has(name)) { pos.push({ idx, name }); seen.add(name); }
+  if (!_routeIndex) _routeIndex = _buildRouteIndex();
+  let t = ' ' + _norm(text) + ' ';
+  const found = [];
+  for (const [k, p] of _routeIndex) {
+    const needle = ' ' + k + ' ';
+    const pos = t.indexOf(needle);
+    if (pos === -1) continue;
+    if (!found.some(f => f.p === p)) found.push({ pos, p });
+    // "ăn" mọi lần xuất hiện của cụm này để cụm ngắn hơn bên trong không khớp lại
+    t = t.split(needle).join(' ' + ' '.repeat(k.length) + ' ');
   }
-  return pos.sort((a,b) => a.idx - b.idx)
-    .map(({ name }) => PLACES.find(p => p.name === name)).filter(Boolean);
+  return found.sort((x, y) => x.pos - y.pos).map(f => f.p);
 }
 function closeMap() {
   document.getElementById('mapModal').classList.remove('open');
@@ -320,7 +334,7 @@ function resetKey() {
 }
 function resetChat() { history = []; localStorage.removeItem('nb_history'); rebuildWelcome(); updateTurnCounter(); }
 function rebuildWelcome() {
-  document.getElementById('messages').innerHTML = `<div class="welcome" id="welcome"><div class="welcome-body"><div class="welcome-left"><h1 class="welcome-heading" id="welcomeHeading"></h1><p class="welcome-sub" id="welcomeSub"></p><button class="open-spinner-btn" id="openSpinnerBtn" onclick="openSpinner()"><span class="osb-dice" aria-hidden="true">🎲</span><span class="osb-text"><span class="osb-title" id="openSpinnerText">Khám phá ngẫu nhiên</span><span class="osb-sub" id="openSpinnerSub">Quay chọn địa điểm · quán ăn · cafe · lưu trú</span></span><span class="osb-arrow" aria-hidden="true">→</span></button><div class="suggestions" id="sugGrid"></div></div></div></div>`;
+  document.getElementById('messages').innerHTML = `<div class="welcome" id="welcome"><div class="welcome-body"><div class="welcome-left"><h1 class="welcome-heading" id="welcomeHeading"></h1><p class="welcome-sub" id="welcomeSub"></p><button class="open-spinner-btn" id="openSpinnerBtn" onclick="openSpinner()"><span class="osb-dice" aria-hidden="true">🎲</span><span class="osb-text"><span class="osb-title" id="openSpinnerText">Khám phá ngẫu nhiên</span><span class="osb-sub" id="openSpinnerSub">Quay chọn địa điểm · quán ăn · cafe · lưu trú</span></span><span class="osb-arrow" aria-hidden="true">→</span></button><button class="open-browse-btn" id="openBrowseBtn" onclick="openBrowse()"><span data-vi="📍 Xem tất cả địa điểm" data-en="📍 Browse all places">📍 Xem tất cả địa điểm</span><span class="obb-sub" data-vi="Lọc theo loại, giá, tìm tên — không cần API key" data-en="Filter by type, price, search — no API key needed">Lọc theo loại, giá, tìm tên — không cần API key</span></button><div class="suggestions" id="sugGrid"></div></div></div></div>`;
   applyLang();
 }
 
@@ -367,6 +381,7 @@ function applyLang() {
       btn.onclick = () => { trackChip(s.text); quickAsk(s.q, s.text); }; grid.appendChild(btn);
     });
   }
+  if (typeof applyDataLang === 'function') applyDataLang();
 }
 
 // ── API KEY ──────────────────────────────────────────
@@ -461,11 +476,31 @@ function removeWelcome() {
 const ITINERARY_KEYS = ['lịch trình','itinerary','ngày 1','ngày 2','day 1','day 2',
   'checkin','check-in','tham quan','schedule','trốn phố','escape','foodtour','food tour','ăn vặt','đặc sản'];
 function isItinerary(t) { return ITINERARY_KEYS.some(k => t.toLowerCase().includes(k)); }
+// ── MARKDOWN AN TOÀN ────────────────────────────────
+// Lọc HTML TRƯỚC khi dựng thẻ, nên nội dung do AI sinh ra (hoặc lưu trong lịch sử) không thể chèn mã.
+function escHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function mdInline(s) {   // s đã được escHtml
+  return s
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*\w])\*(?!\s)([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
+}
 function md(text) {
-  return text
-    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.*?)\*/g, '<em>$1</em>')
-    .split('\n\n').map(p => `<p>${p.replace(/\n/g,'<br>')}</p>`).join('');
+  let html = '', list = null, para = [];
+  const flushPara = () => { if (para.length) { html += '<p>' + para.join('<br>') + '</p>'; para = []; } };
+  const closeList = () => { if (list) { html += `</${list}>`; list = null; } };
+  for (const raw of escHtml(text).split('\n')) {
+    const line = raw.trimEnd(); let m;
+    if (!line.trim()) { flushPara(); closeList(); continue; }
+    if ((m = line.match(/^\s*#{1,4}\s+(.+)$/)))        { flushPara(); closeList(); html += `<h4 class="md-h">${mdInline(m[1])}</h4>`; continue; }
+    if ((m = line.match(/^\s*[-*•]\s+(.+)$/)))         { flushPara(); if (list !== 'ul') { closeList(); html += '<ul>'; list = 'ul'; } html += `<li>${mdInline(m[1])}</li>`; continue; }
+    if ((m = line.match(/^\s*\d+[.)]\s+(.+)$/)))       { flushPara(); if (list !== 'ol') { closeList(); html += '<ol>'; list = 'ol'; } html += `<li>${mdInline(m[1])}</li>`; continue; }
+    closeList(); para.push(mdInline(line));
+  }
+  flushPara(); closeList();
+  return html;
 }
 
 // ── RENDER MESSAGE ───────────────────────────────────
@@ -561,6 +596,7 @@ function addMsgActions(bubble, text, showMapBtn) {
     mapBtn.onclick = () => openMap(rp);
     actions.appendChild(mapBtn);
   }
+  if (showMapBtn && typeof addExtraActions === 'function') addExtraActions(actions, text);
   bubble.appendChild(actions);
 }
 
@@ -603,10 +639,11 @@ const API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-
 
 const MAX_CTX = 8; // số turns gửi lên API
 
-function buildBody() {
+function buildBody(extra) {
   const ctx = history.slice(-MAX_CTX);
   const startIdx = ctx.findIndex(m => m.role === 'user');
-  const contents = startIdx > 0 ? ctx.slice(startIdx) : ctx;
+  const base = startIdx > 0 ? ctx.slice(startIdx) : ctx;
+  const contents = extra && extra.length ? [...base, ...extra] : base;   // extra = lượt "viết tiếp" (không lưu vào lịch sử)
   return JSON.stringify({
     system_instruction: { parts: [{ text: getSystemCached(lang) }] },
     contents,
@@ -614,18 +651,28 @@ function buildBody() {
   });
 }
 
-async function callAPI(retries = 2) {
+async function callAPI(retries = 2, extra) {
   const res = await fetch(`${API_URL}?key=${apiKey}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: buildBody(),
+    body: buildBody(extra),
   });
   if ((res.status === 503 || res.status === 429) && retries > 0) {
     await new Promise(r => setTimeout(r, 2000));
-    return callAPI(retries - 1);
+    return callAPI(retries - 1, extra);
   }
   return res;
 }
+
+const CONTINUE_PROMPT = {
+  vi: 'Câu trả lời bị cắt giữa chừng. Hãy viết tiếp NGAY từ chỗ đã dừng, không chào lại, không lặp lại phần đã viết.',
+  en: 'Your answer was cut off. Continue EXACTLY where you stopped — no greeting, do not repeat what you already wrote.',
+};
+const TRUNCATED_NOTE = {
+  vi: '\n\n_(Câu trả lời khá dài nên bị cắt. Hãy nhắn "tiếp tục" để xem phần còn lại.)_',
+  en: '\n\n_(This answer was long and got cut off. Send "continue" to see the rest.)_',
+};
+const textOf = d => (d.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
 
 async function fetchWithStream(userText) {
   try {
@@ -635,7 +682,21 @@ async function fetchWithStream(userText) {
       const isRate = (d.error.message || '').match(/quota|rate|429|limit/i);
       return isRate ? 'RATE' : null;
     }
-    const reply = d.candidates?.[0]?.content?.parts?.[0]?.text;
+    let reply = textOf(d);
+    let fin   = d.candidates?.[0]?.finishReason;
+    // Bị cắt vì hết token → tự gọi viết tiếp (tối đa 2 lần), rồi ghép thành một câu trả lời
+    for (let round = 0; reply && fin === 'MAX_TOKENS' && round < 2; round++) {
+      const more = await callAPI(2, [
+        { role: 'model', parts: [{ text: reply }] },
+        { role: 'user',  parts: [{ text: CONTINUE_PROMPT[lang] }] },
+      ]);
+      const d2 = await more.json();
+      const extra = d2.error ? '' : textOf(d2);
+      if (!extra) break;
+      reply += extra;
+      fin = d2.candidates?.[0]?.finishReason;
+    }
+    if (reply && fin === 'MAX_TOKENS') reply += TRUNCATED_NOTE[lang];
     if (reply) {
       document.getElementById('typing')?.remove();
       typewriterMsg(reply, isItinerary(userText) || isItinerary(reply));
@@ -842,6 +903,11 @@ function closeSpinner() {
   document.body.style.overflow = '';
 }
 
+function setSlotMapLink(key, p) {
+  const a = document.getElementById('map' + key); if (!a) return;
+  if (p && typeof p.lat === 'number') { a.href = mapsDirUrl(p); a.hidden = false; } else { a.removeAttribute('href'); a.hidden = true; }
+}
+
 function selectDays(btn, days) {
   _selectedDays = days;
   document.querySelectorAll('.day-chip').forEach(b => b.classList.remove('active'));
@@ -856,6 +922,7 @@ function selectDays(btn, days) {
     if (result) result.textContent = '—';
     if (sub)    sub.textContent    = '';
     if (card)   { card.classList.remove('landed','spinning'); }
+    setSlotMapLink(k, null);
   });
   // Cập nhật label card A theo số ngày
   const labelA = document.getElementById('scLabelA');
@@ -917,12 +984,11 @@ function renderHistory() {
   });
 }
 
-function useHistory(idx) {
-  const entry = _spinHistory[idx];
-  if (!entry) return;
-  _multiDayResults = entry.results.map(d => ({ ...d }));
+// Dựng lại giao diện vòng quay từ một combo (dùng cho "Dùng combo này" và liên kết chia sẻ)
+function applyComboState(results, days) {
+  _multiDayResults = results.map(d => ({ ...d }));
   _spinResults = { ..._multiDayResults[0] };
-  _selectedDays = entry.selectedDays || _multiDayResults.length;
+  _selectedDays = days || _multiDayResults.length;
   document.querySelectorAll('.day-chip').forEach(b =>
     b.classList.toggle('active', Number(b.dataset.days) === _selectedDays));
   ['A','F','S','C','H'].forEach(k => {
@@ -930,12 +996,19 @@ function useHistory(idx) {
     const result = document.getElementById('result'+k);
     const sub    = document.getElementById('sub'+k);
     const card   = document.getElementById('card'+k);
+    setSlotMapLink(k, p);
     if (!p) { if (result) result.textContent = '—'; if (sub) sub.textContent = ''; return; }
     if (result) result.textContent = p.name;
     if (sub)    sub.textContent    = p.location || '';
     if (card)   { card.classList.remove('spinning'); card.classList.add('landed'); }
   });
   showDayBadges();
+}
+
+function useHistory(idx) {
+  const entry = _spinHistory[idx];
+  if (!entry) return;
+  applyComboState(entry.results, entry.selectedDays);
 }
 
 function clearSpinHistory() {
@@ -1006,6 +1079,7 @@ async function spinOne(key) {
   // Pick final
   const picked = pool[Math.floor(Math.random() * pool.length)];
   _spinResults[key] = picked;
+  setSlotMapLink(key, picked);
 
   result.classList.remove('rolling');
   result.textContent = picked.name;
