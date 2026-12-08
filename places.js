@@ -74,6 +74,13 @@ const RADIUS_KM = 12; // bán kính gợi ý (km)
 
 function buildPriorityContext(lang, centerLat, centerLng) {
   const S = v => (v === undefined || v === null) ? '' : v; // trường thiếu → rỗng, không in "undefined"
+  // Có số liệu đường bộ thật (OSRM) từ địa điểm vừa nhắc → ghi vào dòng gợi ý để AI nêu đúng số phút
+  const near = q => {
+    if (!centerLat || typeof _roadTimeCache === 'undefined') return '';
+    const m = _roadTimeCache[`${q.lat},${q.lng}`]; if (m === undefined) return '';
+    const from = (typeof _lastPlace !== 'undefined' && _lastPlace) ? (isVi ? _lastPlace.name : _lastPlace.nameEn) : (isVi ? 'địa điểm vừa nhắc' : 'the place just mentioned');
+    return isVi ? ` [~${m} phút lái xe từ ${from}]` : ` [~${m} min drive from ${from}]`;
+  };
   // Khi biết địa điểm khách vừa nhắc tới: chỉ gợi ý các quán ≤ FILTER_MINUTES phút đường bộ.
   // Nếu khu vực ít quán thì lấy N quán GẦN NHẤT (không quay về danh sách đầy đủ).
   const FILTER_MINUTES = 10;
@@ -118,28 +125,28 @@ function buildPriorityContext(lang, centerLat, centerLng) {
   if (hotels.length) {
     out += isVi ? '\nLưu trú (checkin 14h, checkout 12h):\n' : '\nAccommodation (check-in 2pm, check-out 12pm):\n';
     hotels.slice(0, MAX_HOTELS).forEach(p => {
-      out += `- ${S(isVi ? p.name : p.nameEn)}: ${S(isVi ? p.note : p.noteEn)} Giá: ${S(isVi ? p.price : p.priceEn)}\n`;
+      out += `- ${S(isVi ? p.name : p.nameEn)}: ${S(isVi ? p.note : p.noteEn)} Giá: ${S(isVi ? p.price : p.priceEn)}${near(p)}\n`;
     });
   }
 
   if (foods.length) {
     out += isVi ? '\nNhà hàng & ăn uống:\n' : '\nRestaurants & dining:\n';
     foods.slice(0, MAX_FOODS).forEach(p => {
-      out += `- ${S(isVi ? p.name : p.nameEn)} (${S(isVi ? p.location : p.locationEn)}): ${S(isVi ? p.note : p.noteEn)} Giá: ${S(isVi ? p.price : p.priceEn)}. ${isVi ? 'Thích hợp' : 'Best'}: ${S(isVi ? p.bestTime : p.bestTimeEn)}\n`;
+      out += `- ${S(isVi ? p.name : p.nameEn)} (${S(isVi ? p.location : p.locationEn)}): ${S(isVi ? p.note : p.noteEn)} Giá: ${S(isVi ? p.price : p.priceEn)}. ${isVi ? 'Thích hợp' : 'Best'}: ${S(isVi ? p.bestTime : p.bestTimeEn)}${near(p)}\n`;
     });
   }
 
   if (snacks.length) {
     out += isVi ? '\nĂn vặt & street food:\n' : '\nStreet food & snacks:\n';
     snacks.slice(0, MAX_SNACKS).forEach(p => {
-      out += `- ${S(isVi ? p.name : p.nameEn)} (${S(isVi ? p.location : p.locationEn)}): ${S(isVi ? p.note : p.noteEn)} Giá: ${S(isVi ? p.price : p.priceEn)}. ${isVi ? 'Thích hợp' : 'Best'}: ${S(isVi ? p.bestTime : p.bestTimeEn)}\n`;
+      out += `- ${S(isVi ? p.name : p.nameEn)} (${S(isVi ? p.location : p.locationEn)}): ${S(isVi ? p.note : p.noteEn)} Giá: ${S(isVi ? p.price : p.priceEn)}. ${isVi ? 'Thích hợp' : 'Best'}: ${S(isVi ? p.bestTime : p.bestTimeEn)}${near(p)}\n`;
     });
   }
 
   if (cafes.length) {
     out += isVi ? '\nQuán cafe & không gian thư giãn:\n' : '\nCafes & relaxation spots:\n';
     cafes.slice(0, MAX_CAFES).forEach(p => {
-      out += `- ${S(isVi ? p.name : p.nameEn)} (${S(isVi ? p.location : p.locationEn)}): ${S(isVi ? p.note : p.noteEn)} Giá: ${S(isVi ? p.price : p.priceEn)}. ${p.style ? (isVi ? 'Phong cách' : 'Style') + ': ' + p.style : ''}\n`;
+      out += `- ${S(isVi ? p.name : p.nameEn)} (${S(isVi ? p.location : p.locationEn)}): ${S(isVi ? p.note : p.noteEn)} Giá: ${S(isVi ? p.price : p.priceEn)}. ${p.style ? (isVi ? 'Phong cách' : 'Style') + ': ' + p.style : ''}${near(p)}\n`;
     });
   }
 
