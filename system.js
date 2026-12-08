@@ -119,5 +119,8 @@ function buildDistanceContextLite(lang) {
     if (skip && line.trim() !== '' && !line.startsWith('-') && !line.startsWith(' ')) skip = false;
     if (!skip) keep.push(line);
   }
-  return keep.join('\n');
+  // Sửa lỗi an toàn trong khoangcach.js: xe máy KHÔNG được đi cao tốc (cứ giữ bước này cho tới khi sửa tận nguồn)
+  return keep.join('\n')
+    .replace(/xe máy\/ô tô qua cao tốc/g, 'ô tô/xe khách qua cao tốc; xe máy KHÔNG được đi cao tốc, phải đi quốc lộ nên lâu hơn')
+    .replace(/motorbike\/car via highway/gi, 'car/bus via expressway; motorbikes are NOT allowed on expressways and must take the national highway, which takes longer');
 }
