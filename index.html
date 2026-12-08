@@ -87,17 +87,17 @@
   </div>
   <div class="header-right">
     <span id="disclaimer"></span>
-    <button class="icon-btn" id="clearBtn" onclick="clearChat()">
+    <button class="icon-btn" id="clearBtn" onclick="clearChat()" data-aria-vi="Xóa cuộc trò chuyện" data-aria-en="Clear chat">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/>
       </svg>
     </button>
-    <button class="icon-btn" id="keyBtn" onclick="resetKey()">
+    <button class="icon-btn" id="keyBtn" onclick="resetKey()" data-aria-vi="Đổi API key" data-aria-en="Change API key">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="8" cy="15" r="3"/><path d="M11 15h9"/><path d="M17 12l3 3-3 3"/>
       </svg>
     </button>
-    <button id="langBtn" onclick="toggleLang()">EN</button>
+    <button id="langBtn" onclick="toggleLang()" data-aria-vi="Đổi ngôn ngữ" data-aria-en="Switch language">EN</button>
   </div>
   <div id="turnBar"><div id="turnBarFill"></div></div>
 </header>
@@ -112,7 +112,7 @@
 </div>
 
 <div id="msgWrap">
-<button id="scrollBtn" onclick="scrollToBottom()" title="Xuống cuối">↓</button>
+<button id="scrollBtn" onclick="scrollToBottom()" title="Xuống cuối" data-aria-vi="Xuống cuối" data-aria-en="Scroll to bottom">↓</button>
 <div id="messages">
   <div class="welcome" id="welcome">
     <div class="welcome-body">
@@ -129,6 +129,7 @@
           </span>
           <span class="osb-arrow" aria-hidden="true">→</span>
         </button>
+        <button class="open-browse-btn" id="openBrowseBtn" onclick="openBrowse()"><span data-vi="📍 Xem tất cả địa điểm" data-en="📍 Browse all places">📍 Xem tất cả địa điểm</span><span class="obb-sub" data-vi="Lọc theo loại, giá, tìm tên — không cần API key" data-en="Filter by type, price, search — no API key needed">Lọc theo loại, giá, tìm tên — không cần API key</span></button>
         <div class="suggestions" id="sugGrid"></div>
       </div>
       <!-- Cột phải: planner form -->
@@ -210,8 +211,8 @@
 
 <div class="input-area">
   <div class="input-row">
-    <textarea id="userInput" rows="1" onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
-    <button id="sendBtn" onclick="sendMessage()">
+    <textarea id="userInput" rows="1" onkeydown="handleKey(event)" oninput="autoResize(this)" data-aria-vi="Nhập câu hỏi" data-aria-en="Type your question"></textarea>
+    <button id="sendBtn" onclick="sendMessage()" data-aria-vi="Gửi" data-aria-en="Send">
       <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
     </button>
   </div>
@@ -223,17 +224,54 @@
   <div class="map-panel">
     <div class="map-header">
       <h3 id="mapTitle"></h3>
-      <button class="map-close" onclick="closeMap()">✕</button>
+      <a id="mapGmapsBtn" class="map-gmaps-btn" target="_blank" rel="noopener noreferrer" hidden>↗ Google Maps</a>
+      <button class="map-close" onclick="closeMap()" aria-label="Đóng bản đồ">✕</button>
     </div>
     <div id="map"></div>
     <div class="map-legend">
-      <span class="legend-item"><span class="legend-dot" style="background:#ef4444"></span> Tham quan</span>
-      <span class="legend-item"><span class="legend-dot" style="background:#3b82f6"></span> Lưu trú</span>
-      <span class="legend-item"><span class="legend-dot" style="background:#f59e0b"></span> Ăn uống</span>
-      <span class="legend-item"><span class="legend-dot" style="background:#10b981"></span> Mua sắm</span>
+      <span class="legend-item"><span class="legend-dot" style="background:#ef4444"></span> <span data-vi="Tham quan" data-en="Attractions">Tham quan</span></span>
+      <span class="legend-item"><span class="legend-dot" style="background:#3b82f6"></span> <span data-vi="Lưu trú" data-en="Stays">Lưu trú</span></span>
+      <span class="legend-item"><span class="legend-dot" style="background:#f59e0b"></span> <span data-vi="Ăn uống" data-en="Dining">Ăn uống</span></span>
+      <span class="legend-item"><span class="legend-dot" style="background:#10b981"></span> <span data-vi="Mua sắm" data-en="Shopping">Mua sắm</span></span>
+      <span class="legend-item"><span class="legend-dot" style="background:#06b6d4"></span> <span data-vi="Cafe" data-en="Cafe">Cafe</span></span>
+      <span class="legend-item"><span class="legend-dot" style="background:#ec4899"></span> <span data-vi="Ăn vặt" data-en="Street food">Ăn vặt</span></span>
+      <span class="legend-item"><span class="legend-dot" style="background:#8b5cf6"></span> <span data-vi="Ăn đêm" data-en="Late night">Ăn đêm</span></span>
     </div>
   </div>
 </div>
+
+
+<!-- ── DANH SÁCH ĐỊA ĐIỂM (không cần API key) ───────── -->
+<div id="browseScreen" style="display:none">
+  <div class="browse-inner">
+    <div class="browse-head">
+      <button class="spinner-back-btn" onclick="closeBrowse()">← <span data-vi="Quay lại" data-en="Back">Quay lại</span></button>
+      <h2 class="browse-title" data-vi="📍 Tất cả địa điểm" data-en="📍 All places">📍 Tất cả địa điểm</h2>
+    </div>
+    <input id="browseSearch" class="browse-search" type="search" autocomplete="off">
+    <div class="browse-chips" id="browseCats" role="group">
+      <button class="bchip active" data-cat="all"   data-vi="Tất cả" data-en="All">Tất cả</button>
+      <button class="bchip" data-cat="attr"  data-vi="🏞️ Tham quan" data-en="🏞️ Attractions">🏞️ Tham quan</button>
+      <button class="bchip" data-cat="hotel" data-vi="🏨 Lưu trú" data-en="🏨 Stays">🏨 Lưu trú</button>
+      <button class="bchip" data-cat="food"  data-vi="🍜 Nhà hàng" data-en="🍜 Restaurants">🍜 Nhà hàng</button>
+      <button class="bchip" data-cat="snack" data-vi="🍡 Ăn vặt & ăn đêm" data-en="🍡 Snacks & night">🍡 Ăn vặt & ăn đêm</button>
+      <button class="bchip" data-cat="cafe"  data-vi="☕ Cafe" data-en="☕ Cafes">☕ Cafe</button>
+      <button class="bchip" data-cat="shop"  data-vi="🛍️ Mua sắm" data-en="🛍️ Shopping">🛍️ Mua sắm</button>
+    </div>
+    <div class="browse-chips" id="browsePrices" role="group">
+      <button class="bchip active" data-price="0" data-vi="Mọi mức giá" data-en="Any price">Mọi mức giá</button>
+      <button class="bchip" data-price="1" data-vi="💸 Rẻ" data-en="💸 Budget">💸 Rẻ</button>
+      <button class="bchip" data-price="2" data-vi="💰 Vừa" data-en="💰 Mid">💰 Vừa</button>
+      <button class="bchip" data-price="3" data-vi="💎 Cao" data-en="💎 High">💎 Cao</button>
+    </div>
+    <p class="browse-hint" data-vi="Mức giá (theo giá thấp nhất): quán ăn/cafe — rẻ dưới 100k, vừa 100–300k, cao trên 300k; lưu trú — rẻ dưới 1 triệu, vừa 1–2,5 triệu, cao trên 2,5 triệu." data-en="Price (lowest listed): dining/cafes — budget under 100k, mid 100–300k, high over 300k VND; stays — budget under 1M, mid 1–2.5M, high over 2.5M VND.">Mức giá (theo giá thấp nhất)…</p>
+    <p id="browseCount" class="browse-count"></p>
+    <div id="browseList" class="browse-list"></div>
+    <button id="browseMore" class="browse-more" onclick="browseMore()" hidden></button>
+  </div>
+</div>
+<div id="printArea" aria-hidden="true"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <!-- Thứ tự load quan trọng: dữ liệu trước, logic sau -->
 <script src="i18n.js"></script>
@@ -247,6 +285,7 @@
 <script src="system.js"></script>
 
 <script src="app.js"></script>
+<script src="extras.js"></script>
 
 <!-- ── MÀN HÌNH SPINNER ─────────────────────────────── -->
 <div id="spinnerScreen" style="display:none">
@@ -270,18 +309,21 @@
         <div class="slot-card-label" id="scLabelA">🏔️ Địa điểm tham quan</div>
         <div class="slot-card-result" id="resultA">—</div>
         <div class="slot-card-sub" id="subA"></div>
+        <a class="slot-map-link" id="mapA" target="_blank" rel="noopener noreferrer" hidden data-vi="📍 Chỉ đường" data-en="📍 Directions">📍 Chỉ đường</a>
         <button class="slot-spin-btn" onclick="spinOne('A')" id="btnA">🎲 Quay</button>
       </div>
       <div class="slot-card" id="cardF">
         <div class="slot-card-label" id="scLabelF">🍜 Nhà hàng</div>
         <div class="slot-card-result" id="resultF">—</div>
         <div class="slot-card-sub" id="subF"></div>
+        <a class="slot-map-link" id="mapF" target="_blank" rel="noopener noreferrer" hidden data-vi="📍 Chỉ đường" data-en="📍 Directions">📍 Chỉ đường</a>
         <button class="slot-spin-btn" onclick="spinOne('F')" id="btnF">🎲 Quay</button>
       </div>
       <div class="slot-card" id="cardS">
         <div class="slot-card-label" id="scLabelS">🍡 Ăn vặt</div>
         <div class="slot-card-result" id="resultS">—</div>
         <div class="slot-card-sub" id="subS"></div>
+        <a class="slot-map-link" id="mapS" target="_blank" rel="noopener noreferrer" hidden data-vi="📍 Chỉ đường" data-en="📍 Directions">📍 Chỉ đường</a>
         <button class="slot-spin-btn" onclick="spinOne('S')" id="btnS">🎲 Quay</button>
       </div>
       <!-- Hàng 2: 2 slot -->
@@ -289,12 +331,14 @@
         <div class="slot-card-label" id="scLabelC">☕ Quán Cafe</div>
         <div class="slot-card-result" id="resultC">—</div>
         <div class="slot-card-sub" id="subC"></div>
+        <a class="slot-map-link" id="mapC" target="_blank" rel="noopener noreferrer" hidden data-vi="📍 Chỉ đường" data-en="📍 Directions">📍 Chỉ đường</a>
         <button class="slot-spin-btn" onclick="spinOne('C')" id="btnC">🎲 Quay</button>
       </div>
       <div class="slot-card" id="cardH">
         <div class="slot-card-label" id="scLabelH">🏨 Lưu trú</div>
         <div class="slot-card-result" id="resultH">—</div>
         <div class="slot-card-sub" id="subH"></div>
+        <a class="slot-map-link" id="mapH" target="_blank" rel="noopener noreferrer" hidden data-vi="📍 Chỉ đường" data-en="📍 Directions">📍 Chỉ đường</a>
         <button class="slot-spin-btn" onclick="spinOne('H')" id="btnH">🎲 Quay</button>
       </div>
     </div>
@@ -306,6 +350,7 @@
       <button class="spin-go-btn2" onclick="spinGoChat2()" id="spinGoBtn2">
         ✨ <span id="spinGoText2">Lên lịch combo này →</span>
       </button>
+      <button class="spin-share-btn" onclick="shareCombo()" id="spinShareBtn">🔗 <span data-vi="Chia sẻ combo" data-en="Share combo">Chia sẻ combo</span></button>
     </div>
     </div><!-- end spinner-main -->
 
